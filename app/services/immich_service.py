@@ -85,7 +85,14 @@ HTTP_POOL_SIZE    = int(os.environ.get("HTTP_POOL_SIZE", "16"))
 # -----------------------------
 
 def _tag_name(tag):
-    return tag.get("value") or tag.get("name")
+    # Immich returns `name` = this segment only and `value` = the FULL path
+    # ("Parent/Child/Leaf"). Preferring `value` here made _path_for() build
+    # keys like "Parent/Parent/Child" for every nested tag.
+    name = tag.get("name")
+    if name:
+        return name
+    value = tag.get("value") or ""
+    return value.rsplit("/", 1)[-1] or None
 
 
 def _tag_parent_id(tag):
@@ -388,10 +395,23 @@ def convert_album_to_tag(dry_run: bool | None = None):
         # ---- Resolve all hierarchy paths up front ----
         mapped_by_album = {}
         mapped_paths = []
+        unmapped = []
+        top_level_keys = {_normalize_label(k) for k in mapping}
         for album in albums:
             mapped = find_hierarchical_tag(album["albumName"], mapping)
             mapped_by_album[album["id"]] = mapped
             mapped_paths.append(mapped)
+            if mapped == album["albumName"] and _normalize_label(mapped) not in top_level_keys:
+                unmapped.append(album["albumName"])
+        if unmapped:
+            # find_hierarchical_tag falls back to the raw album name, which
+            # _ensure_path then creates as a TOP-LEVEL tag. Surface these so a
+            # spelling mismatch with the mapping doesn't silently orphan a tag.
+            logger.warning(
+                f"{len(unmapped)} album(s) not found in mapping set "
+                f"'{mapping_set}'; they will become top-level tags: "
+                + ", ".join(repr(n) for n in sorted(unmapped))
+            )
 
         non_leaf_paths: set[str] = set()
         if leaf_only:
