@@ -58,6 +58,8 @@ cp config/mapping.example.json config/mapping.json
 
 - **`user_config.json`** — JSON **array of users**. Every job loops over all users, so one deployment can serve multiple accounts/servers. Per-user keys: `immich_url`, `immich_token`, `nextcloud_username`, `nextcloud_file_path`, `dry_run`, `whitelist_albums` (albums never deleted as "stale" during tag sync), and optional `leaf_only_tagging`.
 - **`mapping.json`** — album-name → nested-tag hierarchy for the albums→tags job. Supports arbitrarily nested dicts and `[list]` leaves. Matching is case- and whitespace-insensitive.
+  - **Mappings are stored in SQLite (`config/mappings.db`, override with `MAPPING_DB`).** The first time a mapping is used (by a sync or the `/ui` editor) the JSON file is imported into the database; after that the database is the source of truth and the JSON file is only kept as a backup. Edit mappings in the `/ui` editor (or import JSON through the API, below). Each tag records when it was added and last renamed/moved.
+  - A user can set `mapping_file` (e.g. `"mapping-alice.json"`) to use their own mapping set instead of the shared one. The name is the set's name in the database; a JSON file of that name is imported if present.
 
 Nextcloud DB credentials are supplied via environment variables (see below), **not** config files.
 
@@ -101,18 +103,21 @@ A [Bruno](https://www.usebruno.com/) collection for exercising these endpoints l
 
 ## Editing config without SFTP
 
-Instead of pulling `mapping.json` / `user_config.json` over SFTP to edit them, the service exposes a small token-protected editor.
+Instead of editing mappings / `user_config.json` over SFTP, the service exposes a small token-protected editor.
 
 1. Set a secret in your `.env`: `CONFIG_API_TOKEN=<a long random value>` (if unset, the config API is disabled and returns `503`).
-2. Open **`http://<host>:8000/ui`** in a browser, paste the token, and edit either file in the textarea. **Load** fetches the current file, **Validate JSON** checks syntax client-side, **Save** writes it.
+2. Open **`http://<host>:8000/ui`** in a browser and paste the token.
+   - **mapping** tab: pick a mapping set, then edit it in one of three views. **Tree** is a collapsible tree with search, add/rename/delete buttons, sorting (stored order, A–Z, newest, oldest), duplicate-name warnings and an "album name → tag" tester. **Paths** is one `Parent/Child/Leaf` path per line, for bulk edits and moving tags. **Raw JSON** is import/export in the legacy format.
+   - **user_config.json** tab: a JSON textarea.
 
-Saves are validated server-side (mapping must be nested objects / string-list leaves; user config must be an array with the required per-user keys) and written **atomically**, so a malformed or interrupted save can't corrupt the live file. The same operations are available directly:
+Saves are validated server-side. Mapping saves run in a single database transaction; user config must be an array with the required per-user keys and is written **atomically**, so a malformed or interrupted save can't corrupt it. The same operations are available directly (the mapping endpoints import/export plain nested JSON; tags whose path is unchanged keep their dates):
 
 ```bash
 curl -H "X-Config-Token: $CONFIG_API_TOKEN" http://localhost:8000/config/mapping
 curl -X PUT -H "X-Config-Token: $CONFIG_API_TOKEN" -H "Content-Type: application/json" \
   -d @config/mapping.json http://localhost:8000/config/mapping
-# also: /config/user-config
+# also: /config/mapping-file?name=<set>, /config/mapping-files, /config/user-config
+# and /config/mapping-tags?name=<set> (tree with ids + dates, used by the editor)
 ```
 
 > The user-config view exposes Immich API tokens. Keep `CONFIG_API_TOKEN` secret and the port off the public internet.

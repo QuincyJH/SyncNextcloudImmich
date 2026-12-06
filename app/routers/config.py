@@ -66,6 +66,26 @@ def put_mapping_file(name: str, data: dict = Body(...)):
     return {"status": "saved", "file": name}
 
 
+# Mapping sets with per-tag metadata (ids + created/updated dates), used by
+# the /ui editor. The /mapping and /mapping-file routes above are the plain
+# nested-JSON import/export view of the same data.
+
+@router.get("/mapping-tags", dependencies=[Depends(require_config_token)])
+def get_mapping_tags(name: str):
+    try:
+        return config_service.read_mapping_set(name)
+    except config_service.ConfigValidationError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+
+
+@router.put("/mapping-tags", dependencies=[Depends(require_config_token)])
+def put_mapping_tags(name: str, tags: list = Body(..., embed=True)):
+    try:
+        return config_service.write_mapping_set(name, tags)
+    except config_service.ConfigValidationError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+
+
 @router.get("/user-config", dependencies=[Depends(require_config_token)])
 def get_user_config():
     return config_service.read_user_config()

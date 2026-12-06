@@ -5,10 +5,13 @@ Read / validate / **atomically** write the JSON config files the sync jobs
 consume, so they can be edited through the API + web editor instead of being
 hand-edited over SFTP:
 
-  * mapping.json      — album -> hierarchical tag mapping (see immich_service).
+  * mapping sets      — album -> hierarchical tag mappings. These now live in
+                        SQLite (see mapping_store); the functions here are the
+                        API-facing wrappers, still addressed by the old
+                        `*.json` names so `mapping_file` in user_config works.
   * user_config.json  — array of per-user Immich/Nextcloud settings.
 
-Writes go to a temp file in the same directory and are swapped in with
+user_config writes go to a temp file in the same directory and are swapped in with
 os.replace(), so a dropped connection mid-save can never leave a half-written
 (corrupt) config behind. Validation runs before the write, so a structurally
 bad payload is rejected without touching the live file.
@@ -20,6 +23,8 @@ import os
 import json
 import tempfile
 import logging
+
+from app.services import mapping_store
 
 logger = logging.getLogger("ConfigService")
 
@@ -51,16 +56,12 @@ def _read_json(path, default):
         return json.load(f)
 
 
-def read_mapping():
-    return _read_json(MAPPING_FILE, {})
-
-
 def read_user_config():
     return _read_json(CONFIG_FILE, [])
 
 
 # ---------------------------------------------------------------------------
-# Named mapping files (per-user mapping support)
+# Mapping sets (per-user mapping support)
 # ---------------------------------------------------------------------------
 
 def _config_dir():
@@ -86,10 +87,11 @@ def _safe_mapping_path(name):
 
 def list_mapping_files():
     """
-    Names the editor can offer: the default mapping plus every distinct
-    `mapping_file` referenced by user_config (whether or not it exists yet).
+    Names the editor can offer: the default mapping, every set already in the
+    database, and every `mapping_file` referenced by user_config (whether or
+    not it exists yet).
     """
-    names = {os.path.basename(MAPPING_FILE)}
+    names = {os.path.basename(MAPPING_FILE), *mapping_store.list_sets()}
     for user in read_user_config():
         mf = user.get("mapping_file") if isinstance(user, dict) else None
         if isinstance(mf, str) and mf.strip():
@@ -97,47 +99,49 @@ def list_mapping_files():
     return sorted(names)
 
 
+# The JSON file of the same name is only read once, to import the set the
+# first time it's touched (mapping_store._import_json_if_needed).
+
+def _store_call(fn, *args):
+    try:
+        return fn(*args)
+    except mapping_store.MappingError as e:
+        raise ConfigValidationError(str(e)) from e
+
+
 def read_mapping_file(name):
-    return _read_json(_safe_mapping_path(name), {})
+    """Legacy nested-JSON export of a set."""
+    return _store_call(mapping_store.export_json, name, _safe_mapping_path(name))
 
 
 def write_mapping_file(name, data):
-    validate_mapping(data)
-    _atomic_write_json(_safe_mapping_path(name), data)
+    """Replace a set from legacy nested JSON; tags matched by path keep their dates."""
+    return _store_call(mapping_store.import_json, name, data, _safe_mapping_path(name))
+
+
+def read_mapping_set(name):
+    """A set as a tree of tags with ids and created/updated dates (for the editor)."""
+    return _store_call(mapping_store.get_set, name, _safe_mapping_path(name))
+
+
+def write_mapping_set(name, tags):
+    """Save an edited tree; nodes keep their identity (and dates) via `id`."""
+    path = _safe_mapping_path(name)
+    _store_call(mapping_store.get_set, name, path)  # import the JSON first if this is the first touch
+    return _store_call(mapping_store.save_set, name, tags)
+
+
+def read_mapping():
+    return read_mapping_file(os.path.basename(MAPPING_FILE))
+
+
+def write_mapping(data):
+    return write_mapping_file(os.path.basename(MAPPING_FILE), data)
 
 
 # ---------------------------------------------------------------------------
 # Validate
 # ---------------------------------------------------------------------------
-
-def validate_mapping(data):
-    """
-    Enforce the shape find_hierarchical_tag() expects: a top-level object whose
-    values are either nested objects (same rule, recursively) or lists of
-    string leaves. Anything else would silently map nothing, so reject it here.
-    """
-    if not isinstance(data, dict):
-        raise ConfigValidationError("Mapping must be a JSON object at the top level.")
-    _validate_mapping_subtree(data, path="")
-
-
-def _validate_mapping_subtree(node, path):
-    for key, value in node.items():
-        here = f"{path}/{key}" if path else key
-        if isinstance(value, dict):
-            _validate_mapping_subtree(value, here)
-        elif isinstance(value, list):
-            for child in value:
-                if not isinstance(child, str):
-                    raise ConfigValidationError(
-                        f"List entries under '{here}' must be strings."
-                    )
-        else:
-            raise ConfigValidationError(
-                f"Value at '{here}' must be an object or a list of strings, "
-                f"got {type(value).__name__}."
-            )
-
 
 def validate_user_config(data):
     if not isinstance(data, list):
@@ -182,11 +186,6 @@ def _atomic_write_json(path, data):
             pass
         raise
     logger.info(f"Wrote config file: {path}")
-
-
-def write_mapping(data):
-    validate_mapping(data)
-    _atomic_write_json(MAPPING_FILE, data)
 
 
 def write_user_config(data):

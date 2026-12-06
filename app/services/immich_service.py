@@ -45,6 +45,8 @@ from threading import Lock
 import requests
 from requests.adapters import HTTPAdapter
 
+from app.services import mapping_store
+
 # -----------------------------
 # CONFIG
 # -----------------------------
@@ -135,28 +137,24 @@ def _normalize_label(value):
 # HIERARCHY MAPPING LOGIC
 # -----------------------------
 
-def _resolve_mapping_path(config):
+def _resolve_mapping_set(config):
     """
-    Pick which mapping file this user's run should use.
+    Pick which mapping set this user's run should use, as (set name, JSON path).
 
     A per-user `mapping_file` key lets each Immich profile carry its own
     album -> tag rules; absent that, everyone falls back to the shared
-    MAPPING_FILE. A relative name is resolved against the config directory
-    (alongside user_config.json / mapping.json); an absolute path is used
-    as-is.
+    MAPPING_FILE. Sets live in SQLite (mapping_store) under the file's
+    basename; the JSON path is only read to import the set the first time.
+    A relative name is resolved against the config directory (alongside
+    user_config.json); an absolute path is used as-is.
     """
     mapping_file = config.get("mapping_file")
     if not mapping_file:
-        return MAPPING_FILE
+        return os.path.basename(MAPPING_FILE), MAPPING_FILE
     if os.path.isabs(mapping_file):
-        return mapping_file
+        return os.path.basename(mapping_file), mapping_file
     config_dir = os.path.dirname(MAPPING_FILE) or "."
-    return os.path.join(config_dir, mapping_file)
-
-
-def load_mapping(path=None):
-    with open(path or MAPPING_FILE, "r") as f:
-        return json.load(f)
+    return os.path.basename(mapping_file), os.path.join(config_dir, mapping_file)
 
 
 def find_hierarchical_tag(album_name, mapping):
@@ -373,10 +371,10 @@ def convert_album_to_tag(dry_run: bool | None = None):
 
         session = _make_session(api_key)
 
-        mapping_path = _resolve_mapping_path(config)
-        mapping = load_mapping(mapping_path)
+        mapping_set, mapping_path = _resolve_mapping_set(config)
+        mapping = mapping_store.load_mapping(mapping_set, mapping_path)
         logger.info(
-            f"Loaded mapping file '{mapping_path}' with {len(mapping)} parent categories."
+            f"Loaded mapping set '{mapping_set}' with {len(mapping)} parent categories."
         )
 
         # ---- Tag + album state, fetched once per user ----

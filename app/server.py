@@ -16,7 +16,7 @@ tags_metadata = [
     },
     {
         "name": "config",
-        "description": "Reads and writes mapping.json / user_config.json (token-protected)"
+        "description": "Reads and writes the tag mapping sets and user_config.json (token-protected)"
     }
 ]
 

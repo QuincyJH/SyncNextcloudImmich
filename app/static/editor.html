@@ -30,7 +30,49 @@
     .err { background: #ef444422; }
     .warn { font-size: .82rem; opacity: .8; margin-bottom: .5rem; }
     .hint { font-size: .78rem; opacity: .65; margin-top: .3rem; }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
+
+    /* Mapping views (Tree / Paths / Raw JSON) */
+    .subtabs { display: flex; gap: .3rem; margin-bottom: .6rem; flex-wrap: wrap; }
+    .subtab { padding: .25rem .8rem; border: 1px solid #8886; border-radius: 999px;
+              background: transparent; color: inherit; font-size: .85rem; }
+    .subtab.active { background: #4f8cff22; border-color: #4f8cff; font-weight: 600; }
+    .toolbar { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; margin-bottom: .5rem; }
+    .toolbar button { padding: .35rem .7rem; font-size: .85rem; }
+    .field { padding: .4rem .6rem; border: 1px solid #8884; border-radius: 6px;
+             font: inherit; background: transparent; color: inherit; }
+    #search { flex: 1; min-width: 160px; }
+    .summary { font-size: .8rem; opacity: .75; margin-bottom: .35rem; }
+    #tree { border: 1px solid #8884; border-radius: 6px; padding: .35rem; height: 60vh;
+            overflow: auto; resize: vertical; }
+    .node { display: flex; align-items: center; gap: .35rem; padding: .1rem .3rem;
+            border-radius: 4px; min-height: 1.9rem; }
+    .node:hover, .node:focus-within { background: #8881; }
+    .node.top > .name { font-weight: 600; }
+    button.caret { width: 1.4rem; padding: 0; border: none; background: none; color: inherit;
+                   opacity: .7; font-size: .85rem; flex: none; }
+    .name { cursor: default; overflow-wrap: anywhere; }
+    .name.expandable { cursor: pointer; }
+    .count { font-size: .72rem; padding: 0 .45rem; border-radius: 999px; background: #8882; }
+    .date { font-size: .72rem; opacity: .6; white-space: nowrap; }
+    .dup { font-size: .72rem; padding: 0 .45rem; border-radius: 999px; background: #f59e0b33; cursor: help; }
+    .actions { margin-left: auto; display: flex; gap: .2rem; opacity: 0; flex: none; }
+    .node:hover .actions, .node:focus-within .actions { opacity: 1; }
+    @media (hover: none) { .actions { opacity: 1; } }
+    .actions button { padding: .05rem .5rem; font-size: .8rem; background: transparent;
+                      color: inherit; border-color: #8885; }
+    .children { margin-left: .7rem; padding-left: .5rem; border-left: 1px solid #8884; }
+    .node input.field { padding: .2rem .45rem; min-width: 200px; flex: 1; }
+    .inline-err { font-size: .78rem; color: #ef4444; }
+    .empty { opacity: .6; padding: .6rem; font-size: .9rem; }
+    mark { background: #facc1566; color: inherit; border-radius: 2px; }
+    .flash { animation: flash 1.5s ease-out; }
+    @keyframes flash { from { background: #4f8cff55; } to { background: transparent; } }
+    .test { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .5rem; font-size: .88rem; }
+    .test .field { min-width: 200px; }
+    #testResult { font-family: ui-monospace, monospace; font-size: .85rem; }
+    .linkish { cursor: pointer; text-decoration: underline; }
+    #dirty { font-size: .82rem; color: #f59e0b; }
   </style>
 </head>
 <body>
@@ -46,27 +88,65 @@
     <div class="tab" data-target="user">user_config.json</div>
   </div>
 
-  <div id="mapping-file-row" class="row">
-    <label for="mappingFile">Mapping file:</label>
-    <select id="mappingFile" style="flex:1; min-width:180px; padding:.4rem .6rem;
-            border:1px solid #8884; border-radius:6px; font-family:inherit;"></select>
-    <button id="newMapping" class="secondary" type="button">+ New file…</button>
+  <div id="mapping-pane">
+    <div id="mapping-file-row" class="row">
+      <label for="mappingFile" title="The name user_config.json refers to via mapping_file">Mapping set:</label>
+      <select id="mappingFile" style="flex:1; min-width:180px; padding:.4rem .6rem;
+              border:1px solid #8884; border-radius:6px; font-family:inherit;"></select>
+      <button id="newMapping" class="secondary" type="button">+ New set…</button>
+    </div>
+
+    <div class="subtabs">
+      <button class="subtab active" type="button" data-view="tree">Tree</button>
+      <button class="subtab" type="button" data-view="paths">Paths</button>
+      <button class="subtab" type="button" data-view="json">Raw JSON</button>
+    </div>
+
+    <div id="view-tree">
+      <div class="toolbar">
+        <input id="search" class="field" type="search" placeholder="Search tags…" />
+        <select id="order" class="field" title="Display order (doesn't change the file)">
+          <option value="file">File order</option>
+          <option value="az">A–Z</option>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+        <button id="expandAll" class="secondary" type="button">Expand all</button>
+        <button id="collapseAll" class="secondary" type="button">Collapse all</button>
+        <button id="sortFile" class="secondary" type="button"
+                title="Save the tags in alphabetical order (at every level). Order matters when two tags share a name.">Sort saved order A–Z</button>
+        <button id="addTop" type="button">+ Top-level tag</button>
+      </div>
+      <div id="summary" class="summary"></div>
+      <div id="tree"></div>
+      <div class="test">
+        <label for="testAlbum">Test an album name:</label>
+        <input id="testAlbum" class="field" placeholder="e.g. Kyoto" />
+        <span id="testResult"></span>
+      </div>
+    </div>
+    <div id="view-paths" class="hidden">
+      <textarea id="paths" spellcheck="false"></textarea>
+    </div>
+    <div id="view-json" class="hidden">
+      <textarea id="mapJson" spellcheck="false"></textarea>
+    </div>
   </div>
 
-  <div id="warn-user" class="warn hidden">
-    ⚠ This file contains Immich API tokens. Anyone viewing this screen can read them.
+  <div id="user-pane" class="hidden">
+    <div class="warn">
+      ⚠ This file contains Immich API tokens. Anyone viewing this screen can read them.
+    </div>
+    <textarea id="editor" spellcheck="false"></textarea>
   </div>
 
-  <textarea id="editor" spellcheck="false"></textarea>
-  <div class="hint">
-    Tab / Shift+Tab indents inside the editor · press Esc then Tab to move focus out ·
-    Save reformats the JSON with 2-space indentation.
-  </div>
+  <div id="hint" class="hint"></div>
 
   <div class="row" style="margin-top:.6rem">
     <button id="load">Load</button>
-    <button id="validate" class="secondary">Validate JSON</button>
+    <button id="validate" class="secondary">Check</button>
     <button id="save">Save</button>
+    <span id="dirty" class="hidden">● Unsaved changes</span>
   </div>
   <div id="status"></div>
 
@@ -74,16 +154,38 @@
 let activeTab = "mapping";
 const $ = (id) => document.getElementById(id);
 
+const HINTS = {
+  tree: "Click a name to expand it · hover a row for + (add under), ✎ (rename), ✕ (delete) · when adding, Enter adds and keeps " +
+        "the box open for the next one, Esc finishes. To move a tag to another parent, use the Paths view.",
+  paths: "One tag per line, nested with “/” (e.g. Travel/Japan/Kyoto). Parent tags are created " +
+         "automatically, so you only need to list the deepest tags. Blank lines are ignored. " +
+         "Changing a line here counts as removing that tag and adding a new one (its added date resets); " +
+         "use the Tree view to rename or move a tag and keep its history.",
+  json: "Import / export as plain JSON (tags are stored in the database; this view is generated from it). " +
+        "Tags whose full path is unchanged keep their dates; renamed ones count as new. " +
+        "Tab / Shift+Tab indents · Esc then Tab moves focus out.",
+  user: "Tab / Shift+Tab indents inside the editor · press Esc then Tab to move focus out · " +
+        "Save reformats the JSON with 2-space indentation.",
+};
+
+// localStorage can throw (private windows, blocked storage), so it's only used
+// for conveniences and every access is guarded.
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+
 // Resolve the load/save endpoint for the active tab. The mapping tab targets a
 // specific named file so each Immich profile can carry its own album->tag rules.
 function endpoint() {
   if (activeTab === "user") return "/config/user-config";
   const name = $("mappingFile").value;
-  return "/config/mapping-file?name=" + encodeURIComponent(name);
+  return "/config/mapping-tags?name=" + encodeURIComponent(name);
 }
 
 // Restore a remembered token.
-const saved = localStorage.getItem("configToken");
+const saved = store.get("configToken");
 if (saved) { $("token").value = saved; $("remember").checked = true; }
 
 function setStatus(msg, kind) {
@@ -95,30 +197,560 @@ function setStatus(msg, kind) {
 function token() { return $("token").value.trim(); }
 
 function rememberMaybe() {
-  if ($("remember").checked) localStorage.setItem("configToken", token());
-  else localStorage.removeItem("configToken");
+  if ($("remember").checked) store.set("configToken", token());
+  else store.del("configToken");
 }
 
-document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
-  document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
-  t.classList.add("active");
-  activeTab = t.dataset.target;
-  $("warn-user").classList.toggle("hidden", activeTab !== "user");
-  $("mapping-file-row").classList.toggle("hidden", activeTab !== "mapping");
+// --- Unsaved-changes tracking ----------------------------------------------
+let dirty = false;
+function setDirty(v) { dirty = v; $("dirty").classList.toggle("hidden", !v); }
+function confirmDiscard() { return !dirty || confirm("You have unsaved changes. Discard them?"); }
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+// ===========================================================================
+// Mapping model
+// ---------------------------------------------------------------------------
+// Tags live in the server's SQLite store (mapping_store.py). The editor holds
+// a set as a tree of nodes so the Tree, Paths and Raw JSON views are just
+// different renderings of the same data. Node order is the stored order,
+// which is also the order the sync matches album names in (first match wins).
+//
+// `key` identifies a node in this page only; `id` is the database id (null
+// until first saved). Sending `id` back on save is what lets a rename or move
+// keep the tag's created date.
+// ===========================================================================
+let nextKey = 1;
+const mkNode = (name, from) => ({
+  key: nextKey++, name, children: [], open: false,
+  id: from ? from.id : null,
+  created_at: from ? from.created_at : null,
+  updated_at: from ? from.updated_at : null,
+});
+let root = mkNode("");
+let mapView = ["tree", "paths", "json"].includes(store.get("mapView")) ? store.get("mapView") : "tree";
+let order = ["az", "newest", "oldest"].includes(store.get("mapOrder")) ? store.get("mapOrder") : "file";
+let shownPaths = "";    // text last rendered into the Paths view
+let shownJson = "";     // text last rendered into the Raw JSON view
+let adding = null;      // node (or root) currently showing an "add child" input
+let renaming = null;    // node currently showing a rename input
+let focusInline = false; // move focus to the add/rename input on the next render
+
+// Mirrors immich_service._normalize_label: case/whitespace-insensitive matching.
+const norm = (s) => String(s == null ? "" : s).trim().split(/\s+/).join(" ").toLowerCase();
+
+// Pre-order walk in file order: fn(node, path, parent).
+function walk(node, fn, prefix = "") {
+  for (const c of node.children) {
+    const path = prefix ? prefix + "/" + c.name : c.name;
+    fn(c, path, node);
+    walk(c, fn, path);
+  }
+}
+
+function parentOf(target) {
+  let found = root;
+  walk(root, (n, p, par) => { if (n === target) found = par; });
+  return found;
+}
+
+function chainTo(target, node = root, acc = []) {
+  for (const c of node.children) {
+    if (c === target) return [...acc, c];
+    const r = chainTo(target, c, [...acc, c]);
+    if (r) return r;
+  }
+  return null;
+}
+
+function fromTags(tags) {
+  const r = mkNode("");
+  (function fill(parent, list) {
+    for (const t of list || []) { const n = mkNode(t.name, t); parent.children.push(n); fill(n, t.children); }
+  })(r, tags);
+  return r;
+}
+
+function toTags(node = root) {
+  return node.children.map((c) => ({ id: c.id, name: c.name, children: toTags(c) }));
+}
+
+// JSON.parse moves integer-like keys (e.g. a "2023" tag) to the front of an
+// object, which would silently reorder the file. This small parser keeps
+// objects as Maps so key order survives a load/save round trip, and gives
+// line/column positions in its errors.
+function parseOrdered(text) {
+  let i = 0;
+  const STR = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
+  const LIT = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
+  const fail = (msg) => {
+    const upTo = text.slice(0, i);
+    const line = upTo.split("\n").length;
+    const col = i - upTo.lastIndexOf("\n");
+    throw new SyntaxError(msg + " (line " + line + ", column " + col + ")");
+  };
+  const ws = () => { while (i < text.length && " \t\n\r".includes(text[i])) i++; };
+  const string = () => {
+    STR.lastIndex = i;
+    const m = STR.exec(text);
+    if (!m) fail("Invalid string");
+    i += m[0].length;
+    return JSON.parse(m[0]);
+  };
+  function value() {
+    ws();
+    const ch = text[i];
+    if (ch === "{") {
+      i++; const m = new Map(); ws();
+      if (text[i] === "}") { i++; return m; }
+      for (;;) {
+        ws();
+        if (text[i] !== '"') fail('Expected a "quoted" name (check for a trailing comma)');
+        const k = string(); ws();
+        if (text[i] !== ":") fail('Expected ":" after ' + JSON.stringify(k));
+        i++; m.set(k, value()); ws();
+        if (text[i] === ",") { i++; continue; }
+        if (text[i] === "}") { i++; return m; }
+        fail('Expected "," or "}"');
+      }
+    }
+    if (ch === "[") {
+      i++; const a = []; ws();
+      if (text[i] === "]") { i++; return a; }
+      for (;;) {
+        a.push(value()); ws();
+        if (text[i] === ",") { i++; continue; }
+        if (text[i] === "]") { i++; return a; }
+        fail('Expected "," or "]"');
+      }
+    }
+    if (ch === '"') return string();
+    LIT.lastIndex = i;
+    const m = LIT.exec(text);
+    if (m) { i += m[0].length; return JSON.parse(m[0]); }
+    fail(ch === undefined ? "Unexpected end of text" : "Unexpected character " + JSON.stringify(ch));
+  }
+  const v = value(); ws();
+  if (i < text.length) fail("Unexpected text after the end");
+  return v;
+}
+
+// Same rules as config_service.validate_mapping, so errors show before saving.
+function checkShape(v, path = "") {
+  if (!(v instanceof Map)) throw new Error("Mapping must be a JSON object { … } at the top level.");
+  for (const [k, c] of v) {
+    const here = path ? path + "/" + k : k;
+    if (c instanceof Map) checkShape(c, here);
+    else if (Array.isArray(c)) {
+      if (c.some((x) => typeof x !== "string")) throw new Error("List entries under '" + here + "' must be strings.");
+    } else throw new Error("Value at '" + here + "' must be an object { … } or a [list] of names.");
+  }
+}
+
+function fromValue(v) {
+  const r = mkNode("");
+  (function fill(parent, value) {
+    if (Array.isArray(value)) {
+      for (const s of value) parent.children.push(mkNode(s));
+    } else {
+      for (const [k, c] of value) { const n = mkNode(k); parent.children.push(n); fill(n, c); }
+    }
+  })(r, v);
+  return r;
+}
+
+// Serialize to 2-space JSON by hand (keeps key order, see parseOrdered).
+function mappingText(node = root, depth = 0) {
+  const pad = "  ".repeat(depth + 1), end = "  ".repeat(depth);
+  if (!node.children.length) return "{}";
+  return "{\n" + node.children.map((c) =>
+    pad + JSON.stringify(c.name) + ": " + mappingText(c, depth + 1)).join(",\n") + "\n" + end + "}";
+}
+
+// Paths view lists only the deepest tags; their parents are implied.
+function pathsText() {
+  const lines = [];
+  walk(root, (n, p) => { if (!n.children.length) lines.push(p); });
+  return lines.join("\n");
+}
+
+function fromPaths(text) {
+  const r = mkNode("");
+  text.split("\n").forEach((raw, idx) => {
+    const line = raw.trim();
+    if (!line) return;
+    const parts = line.split("/").map((s) => s.trim());
+    if (parts.some((p) => !p)) throw new Error("Line " + (idx + 1) + ": \"" + line + "\" has an empty name between slashes.");
+    let cur = r;
+    for (const p of parts) {
+      let c = cur.children.find((x) => x.name === p);
+      if (!c) { c = mkNode(p); cur.children.push(c); }
+      cur = c;
+    }
+  });
+  return r;
+}
+
+// Carry expand/collapse state across a re-parse by matching nodes on their
+// full path. After a Paths/JSON edit, also carry the database identity, so
+// tags whose path didn't change keep their dates on save.
+function carryState(from, to, withIdentity) {
+  const prev = new Map();
+  walk(from, (n, p) => prev.set(p, n));
+  walk(to, (n, p) => {
+    const o = prev.get(p);
+    if (!o) return;
+    n.open = o.open;
+    if (withIdentity) { n.id = o.id; n.created_at = o.created_at; n.updated_at = o.updated_at; }
+  });
+}
+
+// Mirrors immich_service.find_hierarchical_tag: pre-order, file order, first match wins.
+function findTag(album) {
+  const t = norm(album);
+  let hit = null;
+  walk(root, (n, p) => { if (!hit && norm(n.name) === t) hit = { node: n, path: p }; });
+  return hit;
+}
+
+// Nodes whose name already appeared earlier in match order -> that earlier path.
+function duplicateInfo() {
+  const first = new Map(), dups = new Map();
+  walk(root, (n, p) => {
+    const k = norm(n.name);
+    if (first.has(k)) dups.set(n, first.get(k)); else first.set(k, p);
+  });
+  return dups;
+}
+
+function checkName(name, parent, self) {
+  if (!name) return "Name can't be empty.";
+  if (name.includes("/")) return "Names can't contain “/” (it separates tag levels). Add a child tag instead.";
+  const clash = parent.children.find((c) => c !== self && norm(c.name) === norm(name));
+  if (clash) return "“" + clash.name + "” already exists here.";
+  return null;
+}
+
+// --- Switching between Tree / Paths / Raw JSON ------------------------------
+// Pull edits from the active text view into the model. Throws on bad input so
+// the caller can refuse to switch view / save.
+function syncFromView() {
+  if (mapView === "paths") {
+    const text = $("paths").value;
+    if (text !== shownPaths) {
+      const r = fromPaths(text);
+      carryState(root, r, true);
+      root = r; shownPaths = text;
+    }
+  } else if (mapView === "json") {
+    const text = $("mapJson").value;
+    if (text !== shownJson) {
+      const v = parseOrdered(text);
+      checkShape(v);
+      const r = fromValue(v);
+      carryState(root, r, true);
+      root = r; shownJson = text;
+    }
+  }
+}
+
+function renderView() {
+  if (mapView === "tree") renderTree();
+  else if (mapView === "paths") $("paths").value = shownPaths = pathsText();
+  else $("mapJson").value = shownJson = mappingText();
+}
+
+function showView(v) {
+  try { syncFromView(); }
+  catch (e) { return setStatus("Fix this before switching views: " + e.message, "err"); }
+  mapView = v;
+  store.set("mapView", v);
+  adding = renaming = null;
+  document.querySelectorAll(".subtab").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  for (const name of ["tree", "paths", "json"]) $("view-" + name).classList.toggle("hidden", name !== v);
+  $("hint").textContent = HINTS[v];
+  renderView();
+}
+
+// --- Tree view ---------------------------------------------------------------
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props || {});
+  e.append(...kids);
+  return e;
+}
+
+function smallBtn(label, title, onClick) {
+  const b = el("button", { type: "button", textContent: label, title });
+  b.setAttribute("aria-label", title);
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+// Unsaved tags have no created_at yet; they sort as the newest.
+const createdKey = (n) => n.created_at || "9999";
+
+function ordered(list) {
+  if (order === "az") return [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+  if (order === "newest") return [...list].sort((a, b) => createdKey(b).localeCompare(createdKey(a)));
+  if (order === "oldest") return [...list].sort((a, b) => createdKey(a).localeCompare(createdKey(b)));
+  return list;
+}
+
+function fmtDate(iso, withTime) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return withTime
+    ? d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    : d.toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+function dateTitle(n) {
+  if (!n.id) return "Not saved yet";
+  let t = "Added " + fmtDate(n.created_at, true);
+  if (n.updated_at && n.updated_at !== n.created_at) t += "\nRenamed/moved " + fmtDate(n.updated_at, true);
+  return t;
+}
+
+function highlight(name, q) {
+  const idx = q ? name.toLowerCase().indexOf(q) : -1;
+  if (idx < 0) return [name];
+  return [name.slice(0, idx), el("mark", { textContent: name.slice(idx, idx + q.length) }), name.slice(idx + q.length)];
+}
+
+function renderTree() {
+  const host = $("tree");
+  const q = $("search").value.trim().toLowerCase();
+  const dups = duplicateInfo();
+  const matches = new Set(), aboveMatch = new Set();
+  if (q) {
+    (function scan(node) {
+      let hit = false;
+      for (const c of node.children) {
+        if (scan(c)) { aboveMatch.add(c); hit = true; }
+        if (c.name.toLowerCase().includes(q)) { matches.add(c); hit = true; }
+      }
+      return hit;
+    })(root);
+  }
+
+  let total = 0;
+  walk(root, () => total++);
+  let summary = total + " tag" + (total === 1 ? "" : "s") + " · " + root.children.length + " top-level";
+  if (dups.size) summary += " · ⚠ " + dups.size + " duplicate name" + (dups.size === 1 ? "" : "s");
+  if (q) summary += " · " + matches.size + " match" + (matches.size === 1 ? "" : "es");
+  $("summary").textContent = summary;
+
+  const ctx = { q, dups, matches, aboveMatch };
+  host.replaceChildren();
+  if (adding === root) host.appendChild(addRow(root));
+  renderLevel(root, host, 0, "", false, ctx);
+  if (!host.childElementCount) {
+    host.appendChild(el("div", { className: "empty",
+      textContent: q ? "No tags match “" + $("search").value.trim() + "”." : "No tags yet. Click “+ Top-level tag” to add one." }));
+  }
+
+  const inp = focusInline && host.querySelector("input.field");
+  focusInline = false;
+  if (inp) { inp.focus(); if (renaming) inp.select(); }
+  runTest();
+}
+
+function renderLevel(parent, host, depth, prefix, underMatch, ctx) {
+  for (const n of ordered(parent.children)) {
+    if (ctx.q && !underMatch && !ctx.matches.has(n) && !ctx.aboveMatch.has(n)) continue;
+    const path = prefix ? prefix + "/" + n.name : n.name;
+    // While searching, branches leading to a match are forced open.
+    const open = n.open || adding === n || (ctx.q && !underMatch && ctx.aboveMatch.has(n));
+    host.appendChild(nodeRow(n, depth, path, open, ctx));
+    if (open && (n.children.length || adding === n)) {
+      const box = el("div", { className: "children" });
+      if (adding === n) box.appendChild(addRow(n));
+      renderLevel(n, box, depth + 1, path, underMatch || ctx.matches.has(n), ctx);
+      host.appendChild(box);
+    }
+  }
+}
+
+function nodeRow(n, depth, path, open, ctx) {
+  const row = el("div", { className: "node" + (depth === 0 ? " top" : ""), title: path + "\n" + dateTitle(n) });
+  row.dataset.key = n.key;
+  const hasKids = n.children.length > 0;
+
+  const caret = el("button", { type: "button", className: "caret", textContent: hasKids ? (open ? "▾" : "▸") : "•" });
+  if (hasKids) {
+    caret.setAttribute("aria-label", (open ? "Collapse " : "Expand ") + n.name);
+    caret.addEventListener("click", () => toggle(n));
+  } else {
+    caret.tabIndex = -1;
+    caret.disabled = true;
+    caret.style.cursor = "default";
+  }
+  row.append(caret);
+
+  if (renaming === n) {
+    const inp = el("input", { className: "field", value: n.name });
+    inp.setAttribute("aria-label", "Rename " + n.name);
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); commitRename(n, inp.value); }
+      else if (e.key === "Escape") { renaming = null; renderTree(); }
+    });
+    inp.addEventListener("blur", () => { if (renaming === n) commitRename(n, inp.value); });
+    row.append(inp);
+  } else {
+    const name = el("span", { className: "name" + (hasKids ? " expandable" : "") });
+    name.append(...highlight(n.name, ctx.q));
+    if (hasKids) name.addEventListener("click", () => toggle(n));
+    row.append(name);
+  }
+
+  if (hasKids) row.append(el("span", { className: "count", textContent: String(n.children.length),
+    title: n.children.length + " tag" + (n.children.length === 1 ? "" : "s") + " directly under this one" }));
+  if (order === "newest" || order === "oldest") {
+    row.append(el("span", { className: "date", textContent: n.id ? fmtDate(n.created_at) : "new" }));
+  }
+  if (ctx.dups.has(n)) row.append(el("span", { className: "dup", textContent: "duplicate",
+    title: "Same name as " + ctx.dups.get(n) + ". An album with this name gets that tag, not this one." }));
+
+  row.append(el("span", { className: "actions" },
+    smallBtn("+", "Add a tag under " + n.name, () => startAdd(n)),
+    smallBtn("✎", "Rename " + n.name, () => startRename(n)),
+    smallBtn("✕", "Delete " + n.name, () => removeNode(n))));
+  return row;
+}
+
+function addRow(parent) {
+  const inp = el("input", { className: "field",
+    placeholder: parent === root ? "New top-level tag — Enter to add, Esc to finish" : "New tag under " + parent.name + " — Enter to add, Esc to finish" });
+  inp.setAttribute("aria-label", inp.placeholder);
+  const msg = el("span", { className: "inline-err" });
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { adding = null; renderTree(); return; }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const name = inp.value.trim();
+    if (!name) { adding = null; renderTree(); return; }
+    const err = checkName(name, parent, null);
+    if (err) { msg.textContent = err; return; }
+    parent.children.push(mkNode(name));
+    parent.open = true;
+    setDirty(true);
+    focusInline = true;
+    renderTree();  // `adding` is unchanged, so a fresh input is focused for the next tag
+  });
+  inp.addEventListener("input", () => { msg.textContent = ""; });
+  inp.addEventListener("blur", () => { if (adding === parent && !inp.value.trim()) { adding = null; renderTree(); } });
+  return el("div", { className: "node" }, el("span", { className: "caret", textContent: "+" }), inp, msg);
+}
+
+function toggle(n) { n.open = !n.open; renderTree(); }
+
+function startAdd(n) {
+  renaming = null;
+  adding = n;
+  if (n !== root) n.open = true;
+  focusInline = true;
+  renderTree();
+}
+
+function startRename(n) {
+  adding = null;
+  renaming = n;
+  focusInline = true;
+  renderTree();
+}
+
+function commitRename(n, raw) {
+  renaming = null;
+  const name = raw.trim();
+  if (name && name !== n.name) {
+    const err = checkName(name, parentOf(n), n);
+    if (err) setStatus("Rename cancelled: " + err, "err");
+    else { n.name = name; setDirty(true); }
+  }
+  renderTree();
+}
+
+function removeNode(n) {
+  let nested = 0;
+  walk(n, () => nested++);
+  if (nested && !confirm("Delete “" + n.name + "” and the " + nested + " tag" + (nested === 1 ? "" : "s") + " under it?")) return;
+  const p = parentOf(n);
+  p.children.splice(p.children.indexOf(n), 1);
+  setDirty(true);
+  renderTree();
+}
+
+function setAllOpen(v) { walk(root, (n) => { n.open = v; }); renderTree(); }
+
+function sortFile() {
+  const cmp = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+  (function sortAll(n) { n.children.sort(cmp); n.children.forEach(sortAll); })(root);
+  setDirty(true);
+  renderTree();
+  setStatus("Sorted A–Z at every level. Save to keep it. Note: if two tags share a name, " +
+            "the one now listed first is the one albums map to.", "");
+}
+
+// Expand down to a node, scroll it into view and flash it.
+function reveal(n) {
+  const chain = chainTo(n) || [];
+  chain.slice(0, -1).forEach((a) => { a.open = true; });
+  $("search").value = "";
+  renderTree();
+  const row = $("tree").querySelector('[data-key="' + n.key + '"]');
+  if (row) {
+    row.scrollIntoView({ block: "center" });
+    row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+  }
+}
+
+function runTest() {
+  const v = $("testAlbum").value;
+  const out = $("testResult");
+  out.replaceChildren();
+  if (!v.trim()) return;
+  const hit = findTag(v);
+  if (hit) {
+    const link = el("span", { className: "linkish", textContent: hit.path, title: "Show in tree" });
+    link.addEventListener("click", () => reveal(hit.node));
+    out.append("→ ", link);
+  } else {
+    out.append("→ no mapping; tagged as “" + v + "” at the top level");
+  }
+}
+
+// --- Top-level tabs ------------------------------------------------------------
+function showTab(target) {
+  activeTab = target;
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.dataset.target === target));
+  $("mapping-pane").classList.toggle("hidden", target !== "mapping");
+  $("user-pane").classList.toggle("hidden", target !== "user");
+  $("hint").textContent = target === "user" ? HINTS.user : HINTS[mapView];
+}
+
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", async () => {
+  if (t.dataset.target === activeTab || !confirmDiscard()) return;
+  setDirty(false);
+  showTab(t.dataset.target);
   $("editor").value = "";
-  if (activeTab === "mapping") refreshMappingFiles();
-  const label = activeTab === "user" ? "user_config.json" : ($("mappingFile").value || "a mapping file");
-  setStatus("Switched to " + label + ". Click Load.", "");
+  if (activeTab === "mapping") {
+    if (await refreshMappingFiles()) load();
+  } else if (token()) {
+    load();
+  } else {
+    setStatus("Enter the config token, then click Load.", "");
+  }
 }));
 
 // Populate the mapping-file dropdown from the server (default file + every file
 // referenced by user_config), keeping the current selection if still present.
 async function refreshMappingFiles() {
-  if (!token()) return;
+  if (!token()) return false;
   try {
     const r = await fetch("/config/mapping-files", { headers: { "X-Config-Token": token() } });
     const body = await r.json();
-    if (!r.ok) return setStatus("Error " + r.status + ": " + (body.detail || r.statusText), "err");
+    if (!r.ok) { setStatus("Error " + r.status + ": " + (body.detail || r.statusText), "err"); return false; }
     const sel = $("mappingFile");
     const prev = sel.value;
     sel.innerHTML = "";
@@ -128,23 +760,41 @@ async function refreshMappingFiles() {
       sel.appendChild(opt);
     }
     if (body.includes(prev)) sel.value = prev;
-  } catch (e) { setStatus("Request failed: " + e.message, "err"); }
+    currentMappingFile = sel.value;
+    return true;
+  } catch (e) { setStatus("Request failed: " + e.message, "err"); return false; }
 }
 
+let currentMappingFile = "";
+$("mappingFile").addEventListener("change", () => {
+  if (!confirmDiscard()) { $("mappingFile").value = currentMappingFile; return; }
+  currentMappingFile = $("mappingFile").value;
+  setDirty(false);
+  load();
+});
+
 function newMappingFile() {
-  let name = prompt("New mapping file name (e.g. mapping-alice.json):", "mapping-.json");
+  if (!confirmDiscard()) return;
+  let name = prompt("New mapping set name (e.g. mapping-alice.json):", "mapping-.json");
   if (!name) return;
   name = name.trim();
   if (!name.endsWith(".json")) name += ".json";
   const sel = $("mappingFile");
-  if (![...sel.options].some(o => o.value === name)) {
+  if (![...sel.options].some((o) => o.value === name)) {
     const opt = document.createElement("option");
     opt.value = name; opt.textContent = name;
     sel.appendChild(opt);
   }
-  sel.value = name;
-  $("editor").value = "{\n  \n}";
-  setStatus("New file '" + name + "'. Edit and Save to create it. Reference it via 'mapping_file' in user_config.json.", "");
+  sel.value = currentMappingFile = name;
+  root = mkNode("");
+  adding = renaming = null;
+  renderView();
+  setDirty(true);
+  setStatus("New set '" + name + "'. Add tags and Save to create it. Point a user at it with \"mapping_file\": \"" + name + "\" in user_config.json.", "");
+}
+
+function errorDetail(text, r) {
+  try { return JSON.parse(text).detail || r.statusText; } catch (e) { return r.statusText; }
 }
 
 async function load() {
@@ -153,11 +803,29 @@ async function load() {
   setStatus("Loading…", "");
   try {
     const r = await fetch(endpoint(), { headers: { "X-Config-Token": token() } });
-    const body = await r.json();
-    if (!r.ok) return setStatus("Error " + r.status + ": " + (body.detail || r.statusText), "err");
-    $("editor").value = JSON.stringify(body, null, 2);
-    setStatus("Loaded.", "ok");
+    const text = await r.text();
+    if (!r.ok) return setStatus("Error " + r.status + ": " + errorDetail(text, r), "err");
+    if (activeTab === "user") {
+      $("editor").value = JSON.stringify(JSON.parse(text), null, 2);
+      setStatus("Loaded.", "ok");
+    } else {
+      const set = JSON.parse(text);
+      applySavedSet(set);
+      setStatus(set.exists ? (set.imported_from
+        ? "Loaded. (Imported from " + set.imported_from + " on " + fmtDate(set.created_at) + "; that file is no longer read.)"
+        : "Loaded.") : "This set doesn't exist yet. Add tags and Save to create it.", "ok");
+    }
+    setDirty(false);
   } catch (e) { setStatus("Request failed: " + e.message, "err"); }
+}
+
+// Replace the model with what the server returned, keeping expand state.
+function applySavedSet(set) {
+  const r = fromTags(set.tags);
+  carryState(root, r, false);
+  root = r;
+  adding = renaming = null;
+  renderView();
 }
 
 function parseEditor() {
@@ -184,8 +852,7 @@ let tabEscapes = false;
 
 // Prefer execCommand("insertText") so edits stay on the native undo stack;
 // fall back to splicing the value directly where it isn't supported.
-function replaceSelection(text, selStart, selEnd) {
-  const ed = $("editor");
+function replaceSelection(ed, text, selStart, selEnd) {
   ed.setSelectionRange(selStart, selEnd);
   let inserted = false;
   try { inserted = document.execCommand("insertText", false, text); } catch (e) { inserted = false; }
@@ -196,13 +863,13 @@ function replaceSelection(text, selStart, selEnd) {
   }
 }
 
-$("editor").addEventListener("keydown", (e) => {
+function indentOnTab(e) {
   if (e.key === "Escape") { tabEscapes = true; return; }
   if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) { tabEscapes = false; return; }
   if (tabEscapes) { tabEscapes = false; return; }  // let the browser move focus
   e.preventDefault();
 
-  const ed = $("editor");
+  const ed = e.currentTarget;
   const value = ed.value;
   const start = ed.selectionStart;
   const end = ed.selectionEnd;
@@ -210,7 +877,7 @@ $("editor").addEventListener("keydown", (e) => {
 
   // Plain Tab with a caret (or a selection inside one line): just insert indent.
   if (!spansLines && !e.shiftKey) {
-    replaceSelection(INDENT, start, end);
+    replaceSelection(ed, INDENT, start, end);
     return;
   }
 
@@ -229,42 +896,89 @@ $("editor").addEventListener("keydown", (e) => {
   });
 
   const block = lines.join("\n");
-  replaceSelection(block, blockStart, blockEnd);
+  replaceSelection(ed, block, blockStart, blockEnd);
   ed.setSelectionRange(blockStart, blockStart + block.length);
-});
+}
+
+for (const id of ["editor", "mapJson"]) $(id).addEventListener("keydown", indentOnTab);
+for (const id of ["editor", "mapJson", "paths"]) $(id).addEventListener("input", () => setDirty(true));
 
 function validate() {
-  const p = parseEditor();
-  if (!p.ok) return setStatus("Invalid JSON: " + p.error, "err");
-  setStatus("Valid JSON. (Server will check structure on save.)", "ok");
+  if (activeTab === "user") {
+    const p = parseEditor();
+    if (!p.ok) return setStatus("Invalid JSON: " + p.error, "err");
+    return setStatus("Valid JSON. (Server will check structure on save.)", "ok");
+  }
+  try { syncFromView(); }
+  catch (e) { return setStatus("Problem: " + e.message, "err"); }
+  let total = 0;
+  walk(root, () => total++);
+  const dups = duplicateInfo();
+  if (!dups.size) return setStatus("Looks good: " + total + " tags, no duplicate names.", "ok");
+  const lines = [...dups].map(([n, firstPath]) => {
+    const p = chainTo(n).map((x) => x.name).join("/");
+    return "  • " + p + "  (an album named “" + n.name + "” maps to " + firstPath + ")";
+  });
+  setStatus("Valid, but " + dups.size + " duplicate name" + (dups.size === 1 ? "" : "s") +
+            ". The first one in file order wins:\n" + lines.join("\n"), "err");
 }
 
 async function save() {
   if (!token()) return setStatus("Enter the config token first.", "err");
-  const p = parseEditor();
-  if (!p.ok) return setStatus("Invalid JSON, not saving: " + p.error, "err");
-  const formatted = formatEditor(p.data);
+  let body, formatted = false;
+  if (activeTab === "user") {
+    const p = parseEditor();
+    if (!p.ok) return setStatus("Invalid JSON, not saving: " + p.error, "err");
+    formatted = formatEditor(p.data);
+    body = JSON.stringify(p.data);
+  } else {
+    try { syncFromView(); }
+    catch (e) { return setStatus("Not saving: " + e.message, "err"); }
+    body = JSON.stringify({ tags: toTags() });
+  }
   rememberMaybe();
   setStatus("Saving…", "");
   try {
     const r = await fetch(endpoint(), {
       method: "PUT",
       headers: { "X-Config-Token": token(), "Content-Type": "application/json" },
-      body: JSON.stringify(p.data),
+      body,
     });
-    const body = await r.json();
-    if (!r.ok) return setStatus("Save rejected (" + r.status + "): " + (body.detail || r.statusText), "err");
-    setStatus("Saved " + (body.file || "") + " ✓" + (formatted ? " (reformatted)" : ""), "ok");
+    const text = await r.text();
+    if (!r.ok) return setStatus("Save rejected (" + r.status + "): " + errorDetail(text, r), "err");
+    const saved = JSON.parse(text);
+    if (activeTab === "mapping") applySavedSet(saved);  // picks up new ids and dates
+    setDirty(false);
+    setStatus("Saved " + (saved.file || saved.name || "") + " ✓" + (formatted ? " (reformatted)" : ""), "ok");
   } catch (e) { setStatus("Request failed: " + e.message, "err"); }
 }
 
-$("load").addEventListener("click", load);
+$("load").addEventListener("click", () => { if (confirmDiscard()) load(); });
 $("validate").addEventListener("click", validate);
 $("save").addEventListener("click", save);
 $("newMapping").addEventListener("click", newMappingFile);
+document.querySelectorAll(".subtab").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.view !== mapView) showView(b.dataset.view);
+}));
+$("search").addEventListener("input", () => renderTree());
+$("order").value = order;
+$("order").addEventListener("change", () => { order = $("order").value; store.set("mapOrder", order); renderTree(); });
+$("expandAll").addEventListener("click", () => setAllOpen(true));
+$("collapseAll").addEventListener("click", () => setAllOpen(false));
+$("sortFile").addEventListener("click", sortFile);
+$("addTop").addEventListener("click", () => startAdd(root));
+$("testAlbum").addEventListener("input", runTest);
+$("token").addEventListener("keydown", async (e) => {
+  if (e.key !== "Enter" || !confirmDiscard()) return;
+  if (activeTab === "user") load();
+  else if (await refreshMappingFiles()) load();
+});
 
-// Prime the mapping-file dropdown if we already have a remembered token.
-if (token()) refreshMappingFiles();
+// Initial render; auto-load if we already have a remembered token.
+showTab("mapping");
+showView(mapView);
+if (token()) refreshMappingFiles().then((ok) => { if (ok) load(); });
+else setStatus("Enter the config token, then press Enter or click Load.", "");
 </script>
 </body>
 </html>

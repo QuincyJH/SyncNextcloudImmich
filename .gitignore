@@ -217,6 +217,9 @@ SyncNextcloudImmich/
 /config/user_config.json
 /config/upload_map.txt
 /config/mapping.json
+/config/mapping-*.json
+/config/*.db
+/config/*.db-journal
 /config/cron
 
 # tools

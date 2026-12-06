@@ -26,6 +26,11 @@ services:
         - action: sync
           path: ./config
           target: /config
+          # The container writes the mapping database itself (./config is
+          # bind-mounted); syncing it back in mid-write could corrupt it.
+          ignore:
+            - "*.db"
+            - "*.db-journal"
         - action: rebuild
           path: ./requirements.txt
         - action: rebuild
