@@ -56,6 +56,10 @@
     .count { font-size: .72rem; padding: 0 .45rem; border-radius: 999px; background: #8882; }
     .date { font-size: .72rem; opacity: .6; white-space: nowrap; }
     .dup { font-size: .72rem; padding: 0 .45rem; border-radius: 999px; background: #f59e0b33; cursor: help; }
+    .dup.linkish { cursor: pointer; text-decoration: none; }
+    .dup.linkish:hover { background: #f59e0b66; }
+    .node.dup-row { background: #f59e0b1a; box-shadow: inset 3px 0 #f59e0b; }
+    .dup-link { color: #f59e0b; }
     .actions { margin-left: auto; display: flex; gap: .2rem; opacity: 0; flex: none; }
     .node:hover .actions, .node:focus-within .actions { opacity: 1; }
     @media (hover: none) { .actions { opacity: 1; } }
@@ -412,14 +416,40 @@ function findTag(album) {
   return hit;
 }
 
-// Nodes whose name already appeared earlier in match order -> that earlier path.
+// Nodes whose name already appeared earlier in match order -> { path, node } of
+// that earlier (winning) tag. Also returns:
+//   originals: winning node -> [its shadowed duplicates]
+//   inside:    ancestor node -> how many duplicate/original tags sit below it,
+//              so a collapsed branch can say "there's a clash in here".
 function duplicateInfo() {
-  const first = new Map(), dups = new Map();
+  const first = new Map(), dups = new Map(), originals = new Map(), inside = new Map();
   walk(root, (n, p) => {
     const k = norm(n.name);
-    if (first.has(k)) dups.set(n, first.get(k)); else first.set(k, p);
+    const f = first.get(k);
+    if (!f) { first.set(k, { path: p, node: n }); return; }
+    dups.set(n, f);
+    if (!originals.has(f.node)) originals.set(f.node, []);
+    originals.get(f.node).push(n);
   });
+  const involved = new Set([...dups.keys(), ...originals.keys()]);
+  (function count(node) {
+    let c = 0;
+    for (const ch of node.children) c += count(ch) + (involved.has(ch) ? 1 : 0);
+    if (node !== root && c) inside.set(node, c);
+    return c;
+  })(root);
+  dups.originals = originals;
+  dups.inside = inside;
   return dups;
+}
+
+// Clicking the summary's duplicate count steps through every clash in order.
+let dupCursor = -1;
+function revealNextDuplicate() {
+  const list = [...duplicateInfo().keys()];
+  if (!list.length) return;
+  dupCursor = (dupCursor + 1) % list.length;
+  reveal(list[dupCursor]);
 }
 
 function checkName(name, parent, self) {
@@ -537,9 +567,16 @@ function renderTree() {
   let total = 0;
   walk(root, () => total++);
   let summary = total + " tag" + (total === 1 ? "" : "s") + " · " + root.children.length + " top-level";
-  if (dups.size) summary += " · ⚠ " + dups.size + " duplicate name" + (dups.size === 1 ? "" : "s");
-  if (q) summary += " · " + matches.size + " match" + (matches.size === 1 ? "" : "es");
-  $("summary").textContent = summary;
+  const tail = q ? " · " + matches.size + " match" + (matches.size === 1 ? "" : "es") : "";
+  if (dups.size) {
+    const link = el("span", { className: "linkish dup-link",
+      textContent: "⚠ " + dups.size + " duplicate name" + (dups.size === 1 ? "" : "s"),
+      title: "Click to jump to each duplicate in turn" });
+    link.addEventListener("click", revealNextDuplicate);
+    $("summary").replaceChildren(summary + " · ", link, tail);
+  } else {
+    $("summary").textContent = summary + tail;
+  }
 
   const ctx = { q, dups, matches, aboveMatch };
   host.replaceChildren();
@@ -609,8 +646,31 @@ function nodeRow(n, depth, path, open, ctx) {
   if (order === "newest" || order === "oldest") {
     row.append(el("span", { className: "date", textContent: n.id ? fmtDate(n.created_at) : "new" }));
   }
-  if (ctx.dups.has(n)) row.append(el("span", { className: "dup", textContent: "duplicate",
-    title: "Same name as " + ctx.dups.get(n) + ". An album with this name gets that tag, not this one." }));
+  const dupOf = ctx.dups.get(n);
+  const shadows = ctx.dups.originals.get(n);
+  if (dupOf) {
+    row.classList.add("dup-row");
+    const b = el("span", { className: "dup linkish", textContent: "duplicate of " + dupOf.path,
+      title: "An album with this name gets " + dupOf.path + ", not this tag. Click to show it." });
+    b.addEventListener("click", () => reveal(dupOf.node));
+    row.append(b);
+  }
+  if (shadows) {
+    row.classList.add("dup-row");
+    shadows.forEach((s) => {
+      const p = chainTo(s).map((x) => x.name).join("/");
+      const b = el("span", { className: "dup linkish", textContent: "also at " + p,
+        title: "Same name as this tag (this one wins). Click to show the other one." });
+      b.addEventListener("click", () => reveal(s));
+      row.append(b);
+    });
+  }
+  // Point at clashes hidden inside collapsed branches.
+  const inside = ctx.dups.inside.get(n);
+  if (inside && !open) row.append(el("span", { className: "dup",
+    textContent: "⚠ " + inside + " inside",
+    title: inside + " tag" + (inside === 1 ? "" : "s") + " below here share" + (inside === 1 ? "s" : "") +
+           " a name with another tag. Expand to see." }));
 
   row.append(el("span", { className: "actions" },
     smallBtn("+", "Add a tag under " + n.name, () => startAdd(n)),
@@ -915,9 +975,9 @@ function validate() {
   walk(root, () => total++);
   const dups = duplicateInfo();
   if (!dups.size) return setStatus("Looks good: " + total + " tags, no duplicate names.", "ok");
-  const lines = [...dups].map(([n, firstPath]) => {
+  const lines = [...dups].map(([n, first]) => {
     const p = chainTo(n).map((x) => x.name).join("/");
-    return "  • " + p + "  (an album named “" + n.name + "” maps to " + firstPath + ")";
+    return "  • " + p + "  (an album named “" + n.name + "” maps to " + first.path + ")";
   });
   setStatus("Valid, but " + dups.size + " duplicate name" + (dups.size === 1 ? "" : "s") +
             ". The first one in file order wins:\n" + lines.join("\n"), "err");
