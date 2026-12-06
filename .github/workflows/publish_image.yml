@@ -24,29 +24,42 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # push-to-ghcr tags a release build with the version ONLY, and only ever
-      # applies "latest" to non-release builds. Left to itself that makes
-      # ":latest" mean "tip of main" (unreleased). Compute the tags explicitly so
       # ":latest" tracks the newest release and main builds land on ":edge".
+      # (macbre/push-to-ghcr, used previously, ignores image_tag on release
+      # events and pushes only the version tag, so ":latest" never moved.)
       - name: Compute image tags
         id: tags
         run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
           if [ "${{ github.event_name }}" = "release" ]; then
             version="${{ github.event.release.tag_name }}"
             version="${version#v}"
-            echo "image_tag=${version},latest" >> "$GITHUB_OUTPUT"
+            tags="${image}:${version},${image}:latest"
           else
-            echo "image_tag=edge" >> "$GITHUB_OUTPUT"
+            tags="${image}:edge"
           fi
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "Publishing: ${tags}"
 
-      # https://github.com/marketplace/actions/push-to-ghcr
-      - name: Build and publish a Docker image for ${{ github.repository }}
-        uses: macbre/push-to-ghcr@v14
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
         with:
-          image_name: ${{ github.repository }}  # it will be lowercased internally
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          image_tag: ${{ steps.tags.outputs.image_tag }}
-          # optionally push to the Docker Hub (docker.io)
-          # docker_io_token: ${{ secrets.DOCKER_IO_ACCESS_TOKEN }}  # see https://hub.docker.com/settings/security
-          # customize the username to be used when pushing to the Docker Hub
-          # docker_io_user: foobar  # see https://github.com/macbre/push-to-ghcr/issues/14
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          # Keeps the package linked to this repo on GitHub.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
