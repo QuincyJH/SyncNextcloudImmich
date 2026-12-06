@@ -1,44 +1,71 @@
 name: Build and publish a Docker image to ghcr.io
 on:
-  # publish on releases, e.g. 2026.09.17.1
-  # image is tagged with the version AND "latest" ("v" prefix is removed)
-  release:
-    types: [ published ]
-
-  # publish on pushes to the main branch (image tagged as "edge" - unreleased code)
+  # Every merge to main is a release: the next YYYY.MM.DD.N version (UTC date)
+  # is computed, the image is pushed as "<version>" and "latest", then the
+  # GitHub Release is created. Docs-only changes don't release; a merge whose
+  # commit message contains "[skip ci]" doesn't either.
   push:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
 
-  # Allow to run this workflow manually from the Actions tab.
+  # A release published by hand (scripts/release.ps1 / `make release`) still
+  # builds "<version>" + "latest". Releases created by this workflow don't
+  # re-trigger it: GitHub never fires workflows from GITHUB_TOKEN events.
+  release:
+    types: [ published ]
+
+  # Manual run from the Actions tab: builds the selected branch as "edge"
+  # without releasing.
   workflow_dispatch:
+
+# Serialize runs so two quick merges can't compute the same version.
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
 
 jobs:
   docker_publish:
     runs-on: "ubuntu-latest"
 
     permissions:
-      contents: read
-      packages: write
+      contents: write   # create the tag + GitHub Release
+      packages: write   # push to ghcr.io
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # need all tags to pick the next version
 
-      # ":latest" tracks the newest release and main builds land on ":edge".
       # (macbre/push-to-ghcr, used previously, ignores image_tag on release
       # events and pushes only the version tag, so ":latest" never moved.)
-      - name: Compute image tags
+      - name: Compute version and image tags
         id: tags
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          if [ "${{ github.event_name }}" = "release" ]; then
-            version="${{ github.event.release.tag_name }}"
-            version="${version#v}"
+          case "${{ github.event_name }}" in
+            release)
+              version="${{ github.event.release.tag_name }}"
+              version="${version#v}"
+              ;;
+            push)
+              # Same scheme as scripts/release.ps1's Resolve-NextVersion.
+              today="$(date -u +%Y.%m.%d)"
+              highest=$(git tag --list "${today}.*" | sed -n "s/^${today//./\\.}\.\([0-9][0-9]*\)$/\1/p" | sort -n | tail -1)
+              version="${today}.$(( ${highest:-0} + 1 ))"
+              echo "create_release=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              version=""
+              ;;
+          esac
+          if [ -n "$version" ]; then
             tags="${image}:${version},${image}:latest"
           else
             tags="${image}:edge"
           fi
-          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "Publishing: ${tags}"
 
@@ -61,5 +88,21 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Released only after the image is pushed, so a failed build never
+      # leaves a release without an image behind.
+      - name: Create GitHub Release
+        if: steps.tags.outputs.create_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: |
+          gh release create "$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION" \
+            --generate-notes \
+            --latest
